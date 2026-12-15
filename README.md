@@ -1,4 +1,4 @@
-# yeti-battery-monitor
+# yeti
 
 Read battery stats from a **Goal Zero Yeti 6G** power station over its local
 network API. No cloud, no account, no dependencies.
