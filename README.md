@@ -40,12 +40,59 @@ Without installing, run it in place with `node src/cli.ts` (or `npm start`).
 
 ```
 yeti                     human-readable summary
+yeti --tui               full-screen live dashboard
 yeti --json              JSON, for scripting or a menu bar app
-yeti --watch [secs]      refresh continuously (default 10)
+yeti --watch [secs]      plain-text refresh loop (default 10)
 yeti --raw <endpoint>    dump one endpoint verbatim
 yeti --discover          scan the LAN for a Yeti and remember it
 yeti --host <ip>         target a specific address
+yeti --interval <secs>   poll interval for --tui (default 5)
 ```
+
+### The dashboard
+
+`yeti --tui` opens a live, full-screen view: charge gauge, a power sparkline,
+a charge-history graph, per-port bars and system stats.
+
+```
+  Yeti 4000 Pro  fw 1.5.3 · 192.168.1.175                        ● live
+
+   94%  ███████████████████████████████████████████████───
+       3753 Wh  of 4000 Wh   · 52.8 V
+
+  ▼ drawing 68 W  empty in 2d 5h
+
+  power ──────────────────────────────────────────────────────────
+  ·······························································▂▁▁▁ ±68W
+  6s @ 2s
+
+  charge history ─────────────────────────────────────────────────
+  ······························································██ 0-100%
+  63s
+
+  ports ──────────────────────────────────────────────────────────
+  12V           out ████████████████████████████ 68 W
+
+  system ─────────────────────────────────────────────────────────
+  battery 1°C           heatsink 2°C          humidity 54%
+  cycles 37             wifi -24 dBm          lifetime 33.6 kWh out
+
+  q quit · r refresh · space pause              updated 7:00:25 PM
+```
+
+Keys: `q` quit, `r` refresh now, `space` pause polling.
+
+It polls every 5 seconds, because watts genuinely move that fast; state of
+charge moves far more slowly. A separate history sample is written once a
+minute to `~/.config/yeti/history.json`, so the charge graph spans hours
+instead of minutes and survives a restart. Up to 24 hours is kept.
+
+Two honest limits: a fresh history graph starts empty and fills in over time,
+and gaps in polling render as faint dots rather than being interpolated, so a
+flat line always means real data.
+
+The layout adapts down to about 56 columns. If the device goes away the view
+stays up, marks itself offline, and reports when the data went stale.
 
 Host resolution order: `--host`, then `$YETI_HOST`, then `~/.config/yeti/host`,
 then an automatic scan whose result is cached there. The cached address is

@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { getRaw, getSnapshot, isYeti, YetiError, RAW_ENDPOINTS } from "./api.ts";
 import { discover } from "./discover.ts";
 import { render } from "./format.ts";
+import { runTui } from "./tui/app.ts";
 
 const CONFIG = join(homedir(), ".config", "yeti", "host");
 
@@ -17,10 +18,12 @@ const USAGE = `yeti — Goal Zero Yeti 6G battery stats
 Usage
   yeti                     human-readable summary
   yeti --json              JSON (for scripting or a menu bar app)
-  yeti --watch [secs]      refresh continuously (default 10)
+  yeti --tui               full-screen live dashboard
+  yeti --watch [secs]      plain-text refresh loop (default 10)
   yeti --raw <endpoint>    dump one endpoint: ${RAW_ENDPOINTS.join(" | ")}
   yeti --discover          scan the LAN for a Yeti and remember it
   yeti --host <ip>         target a specific address
+  yeti --interval <secs>   poll interval for --tui (default 5)
 
 Host resolution: --host, then $YETI_HOST, then ~/.config/yeti/host,
 then an automatic scan (the result is cached there).`;
@@ -64,6 +67,8 @@ async function main(): Promise<number> {
         host: { type: "string" },
         json: { type: "boolean", default: false },
         watch: { type: "string" },
+        tui: { type: "boolean", default: false },
+        interval: { type: "string" },
         raw: { type: "string" },
         discover: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
@@ -103,6 +108,15 @@ async function main(): Promise<number> {
     if (values.raw !== undefined) {
       console.log(JSON.stringify(await getRaw(host, values.raw), null, 2));
       return 0;
+    }
+
+    if (values.tui) {
+      const interval = values.interval === undefined ? 5 : Number(values.interval);
+      if (!Number.isFinite(interval) || interval <= 0) {
+        console.error(`--interval needs a positive number of seconds, got "${values.interval}"`);
+        return 2;
+      }
+      return await runTui({ host, pollSeconds: interval });
     }
 
     if (values.watch !== undefined) {
