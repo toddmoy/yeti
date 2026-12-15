@@ -22,6 +22,20 @@ Node 22.6+ (uses native TypeScript type-stripping, so there is no build step).
 The Yeti must be joined to your WiFi — in the Goal Zero app this is "cloud
 connect" / Anywhere Connect, as opposed to Direct Connect.
 
+## Install
+
+Put it on your `PATH` as `yeti`:
+
+```sh
+ln -sf "$PWD/src/cli.ts" ~/.local/bin/yeti
+```
+
+Node runs the `.ts` file directly via its shebang, and the symlink points at the
+working tree — so `git pull` or an edit takes effect immediately, with nothing to
+rebuild or reinstall. Adjust the target if `~/.local/bin` is not on your `PATH`.
+
+Without installing, run it in place with `node src/cli.ts` (or `npm start`).
+
 ## Usage
 
 ```
