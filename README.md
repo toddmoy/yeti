@@ -1,0 +1,118 @@
+# yeti-battery-monitor
+
+Read battery stats from a **Goal Zero Yeti 6G** power station over its local
+network API. No cloud, no account, no dependencies.
+
+```
+$ yeti
+Yeti 4000 Pro  fw 1.5.3  @ 192.168.1.175
+
+  [#######################-] 95%   3793 Wh   52.7 V
+
+  drawing 111 W  ·  empty in 1d 9h
+
+  Out:  12V 111W
+
+  battery 1°C   cycles 37   wifi -23 dBm
+```
+
+## Requirements
+
+Node 22.6+ (uses native TypeScript type-stripping, so there is no build step).
+The Yeti must be joined to your WiFi — in the Goal Zero app this is "cloud
+connect" / Anywhere Connect, as opposed to Direct Connect.
+
+## Usage
+
+```
+yeti                     human-readable summary
+yeti --json              JSON, for scripting or a menu bar app
+yeti --watch [secs]      refresh continuously (default 10)
+yeti --raw <endpoint>    dump one endpoint verbatim
+yeti --discover          scan the LAN for a Yeti and remember it
+yeti --host <ip>         target a specific address
+```
+
+Host resolution order: `--host`, then `$YETI_HOST`, then `~/.config/yeti/host`,
+then an automatic scan whose result is cached there. The cached address is
+re-validated on each run, so it self-heals when DHCP moves the unit.
+
+Exit codes: `0` success, `1` could not reach the device, `2` bad arguments.
+
+## The API
+
+This is **undocumented**, reverse-engineered by probing the device. Goal Zero
+could change it in a firmware update.
+
+Two generations are easy to confuse:
+
+| | "Yeti X" (1500X, 3000X) | **"Yeti 6G"** (4000 Pro) |
+|---|---|---|
+| Endpoint | `GET /state` | `GET /status` |
+| Schema | flat (`socPercent`, `wattsIn`) | nested (`batt.soc`, `batt.WNet`) |
+
+This tool targets **6G**. On a 6G unit `/state` returns `404 Not Found`. Much of
+the community material online (including the Home Assistant `goalzero`
+integration) targets Yeti X and will not work here.
+
+Verified endpoints on firmware 1.5.3, all unauthenticated `GET`s:
+
+| Endpoint | Contents |
+|---|---|
+| `/status` | live battery, port and inverter state |
+| `/sysinfo` | model, firmware, MAC |
+| `/device` | serial, label, uptime, WiFi/BLE config |
+| `/config` | charge profile, inverter V/Hz, display brightness |
+| `/lifetime` | cumulative counters and fault tallies |
+| `/ota` | firmware update state per internal node |
+
+### Key `/status` fields
+
+| Path | Meaning |
+|---|---|
+| `batt.soc` | state of charge, 0–100 |
+| `batt.whRem` | watt-hours remaining |
+| `batt.v` | pack voltage |
+| `batt.WNet` / `WNetAvg` | net watts — **negative = discharging** |
+| `batt.aNet` | net amps |
+| `batt.mTtef` | minutes to empty (negative) or full (positive) |
+| `batt.cyc` | charge cycles |
+| `batt.cTmp` | battery temperature, °C |
+| `batt.whIn` / `whOut` | lifetime watt-hours in / out |
+| `ports.*.s` | port status: `0` off, non-zero active |
+| `ports.*.w` | watts through that port |
+| `wifiRssi` | WiFi signal, dBm |
+
+Ports seen: `acOut`, `usbOut`, `v12Out`, `acIn`, `lvDcIn`, `hvDcIn`, `aux`.
+
+### Gotchas
+
+- **The unit does not answer ping.** ICMP sweeps miss it completely; discovery
+  TCP connect-scans port 80 instead and confirms hits via `/sysinfo`.
+- **`mTtef` is noisy at low draw**, reporting very large magnitudes that are not
+  real forecasts. Values past ~100,000 minutes render as "effectively idle".
+- **Port status codes are not just 0/1.** A 12V port under load reported `s: 4`.
+  Treat any non-zero as on rather than ascribing meaning to the number.
+- **No authentication.** Anyone on your LAN can read this, and the write
+  endpoints are equally open.
+- Every field is typed optional, because firmware versions differ in what they
+  return.
+
+### Not implemented: writes
+
+The API accepts writes (port toggles, charge profile, and destructive routes
+including factory reset and reboot). This tool is **read-only** by design. If
+you add writes, note that switching a port off cuts power to whatever is
+plugged into it.
+
+## Why not Bluetooth?
+
+The unit does advertise BLE (`/device` shows `iot.ble.m: 1`), but there is no
+public documentation of its GATT protocol — working it out means sniffing HCI
+logs off a phone. The HTTP API gives the same data and more, over a transport
+that is trivial to poll. Use WiFi.
+
+## Where this is headed
+
+`--json` is the integration point for a macOS menu bar app. `src/api.ts` has no
+CLI or terminal dependencies, so it can be imported directly by any wrapper.

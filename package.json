@@ -1,0 +1,17 @@
+{
+  "name": "yeti-battery-monitor",
+  "version": "0.1.0",
+  "description": "Read battery stats from a Goal Zero Yeti 6G over its local HTTP API",
+  "type": "module",
+  "bin": { "yeti": "./src/cli.ts" },
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.0"
+  },
+  "license": "MIT"
+}
