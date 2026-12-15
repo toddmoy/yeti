@@ -26,6 +26,8 @@ export interface ScreenState {
   pollSeconds: number;
   lastError?: string;
   lastOkTs?: number;
+  /** Progress text while a network scan is running. */
+  scanMessage?: string;
   paused: boolean;
   host: string;
 }
@@ -113,18 +115,20 @@ export function renderScreen(st: ScreenState): string {
   // ---- header ----
   const title = `${bold}${fg(PALETTE.text)}${s?.model ?? "Yeti"}${reset}`;
   const sub = `${fg(PALETTE.faint)}fw ${s?.firmware ?? "?"} · ${st.host}${reset}`;
-  const statusDot = st.lastError
-    ? `${fg(PALETTE.bad)}● offline${reset}`
-    : st.paused
-      ? `${fg(PALETTE.warn)}● paused${reset}`
-      : `${fg(PALETTE.good)}●${reset} ${fg(PALETTE.muted)}live${reset}`;
+  const statusDot = st.scanMessage
+    ? `${fg(PALETTE.accent)}● scanning${reset}`
+    : st.lastError
+      ? `${fg(PALETTE.bad)}● offline${reset}`
+      : st.paused
+        ? `${fg(PALETTE.warn)}● paused${reset}`
+        : `${fg(PALETTE.good)}●${reset} ${fg(PALETTE.muted)}live${reset}`;
   // Truncate the header rather than let it wrap on a narrow terminal.
   const left = truncate(`  ${title}  ${sub}`, Math.max(10, cols - width(statusDot) - 3));
   L.push(padEnd(left, cols - width(statusDot) - 2) + statusDot);
   L.push("");
 
   if (!s) {
-    L.push(`  ${fg(PALETTE.muted)}${st.lastError ?? "connecting…"}${reset}`);
+    L.push(`  ${fg(PALETTE.muted)}${st.scanMessage ?? st.lastError ?? "connecting…"}${reset}`);
     return frame(L, st, cols);
   }
 
@@ -216,10 +220,13 @@ function frame(lines: string[], st: ScreenState, cols: number): string {
     `${fg(PALETTE.faint)}q${reset} ${fg(PALETTE.muted)}quit${reset}`,
     `${fg(PALETTE.faint)}r${reset} ${fg(PALETTE.muted)}refresh${reset}`,
     `${fg(PALETTE.faint)}space${reset} ${fg(PALETTE.muted)}${st.paused ? "resume" : "pause"}${reset}`,
+    `${fg(PALETTE.faint)}d${reset} ${fg(PALETTE.muted)}find${reset}`,
   ];
   // The error already appears in the body, so the footer shows when data was
   // last good — the more useful thing while offline.
-  const stamp = st.lastOkTs
+  const stamp = st.scanMessage
+    ? `${fg(PALETTE.accent)}${truncate(st.scanMessage, 32)}${reset}`
+    : st.lastOkTs
     ? `${fg(st.lastError ? PALETTE.warn : PALETTE.faint)}${st.lastError ? "stale since " : "updated "}${new Date(st.lastOkTs * 1000).toLocaleTimeString()}${reset}`
     : st.lastError
       ? `${fg(PALETTE.bad)}no data${reset}`

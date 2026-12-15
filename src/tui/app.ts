@@ -3,6 +3,8 @@
  * the terminal on exit.
  */
 import { getSnapshot, YetiError, type Snapshot } from "../api.ts";
+import { discover } from "../discover.ts";
+import { cacheHost } from "../hostcache.ts";
 import { append, load, save, toSample, type Sample } from "../history.ts";
 import {
   altScreen,
@@ -46,6 +48,7 @@ export async function runTui({
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let pollToken = 0;
+  let scanning = false;
 
   const draw = () => {
     if (stopped) return;
@@ -55,7 +58,7 @@ export async function runTui({
   const poll = async () => {
     const token = ++pollToken;
     try {
-      const snap: Snapshot = await getSnapshot(host);
+      const snap: Snapshot = await getSnapshot(st.host);
       // A slow response that lands after a newer one must not overwrite it.
       if (token !== pollToken || stopped) return;
       st.snapshot = snap;
@@ -78,10 +81,51 @@ export async function runTui({
     draw();
   };
 
+  /**
+   * Re-scan the LAN and retarget. The scan takes seconds, so it runs without
+   * blocking the UI; polling is suspended meanwhile so a scan and a poll
+   * cannot fight over the host.
+   */
+  const rediscover = async () => {
+    if (scanning || stopped) return;
+    scanning = true;
+    st.scanMessage = "scanning the network…";
+    st.lastError = undefined;
+    draw();
+    try {
+      const found = await discover({
+        onProgress: (m) => {
+          st.scanMessage = m.trim();
+          draw();
+        },
+      });
+      if (stopped) return;
+      if (found) {
+        st.host = found;
+        // Invalidate any in-flight poll aimed at the old address.
+        pollToken++;
+        st.scanMessage = undefined;
+        await cacheHost(found);
+        await poll();
+      } else {
+        st.scanMessage = undefined;
+        st.lastError = "no Yeti found on the local network";
+        draw();
+      }
+    } catch (err) {
+      if (stopped) return;
+      st.scanMessage = undefined;
+      st.lastError = err instanceof Error ? err.message : String(err);
+      draw();
+    } finally {
+      scanning = false;
+    }
+  };
+
   const schedule = () => {
     clearInterval(timer);
     timer = setInterval(() => {
-      if (!st.paused) void poll();
+      if (!st.paused && !scanning) void poll();
     }, pollSeconds * 1000);
   };
 
@@ -112,6 +156,8 @@ export async function runTui({
       process.exit(0);
     } else if (key === "r") {
       void poll();
+    } else if (key === "d") {
+      void rediscover();
     } else if (key === " ") {
       st.paused = !st.paused;
       draw();

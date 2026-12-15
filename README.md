@@ -77,10 +77,12 @@ a charge-history graph, per-port bars and system stats.
   battery 1°C           heatsink 2°C          humidity 54%
   cycles 37             wifi -24 dBm          lifetime 33.6 kWh out
 
-  q quit · r refresh · space pause              updated 7:00:25 PM
+  q quit · r refresh · space pause · d find     updated 7:00:25 PM
 ```
 
-Keys: `q` quit, `r` refresh now, `space` pause polling.
+Keys: `q` quit, `r` refresh now, `space` pause polling, `d` find the Yeti
+again. Press `d` if the unit moves to a new address or drops off the network:
+it re-scans, retargets without a restart, and remembers the new address.
 
 It polls every 5 seconds, because watts genuinely move that fast; state of
 charge moves far more slowly. A separate history sample is written once a
@@ -96,7 +98,12 @@ stays up, marks itself offline, and reports when the data went stale.
 
 Host resolution order: `--host`, then `$YETI_HOST`, then `~/.config/yeti/host`,
 then an automatic scan whose result is cached there. The cached address is
-re-validated on each run, so it self-heals when DHCP moves the unit.
+re-validated on each run, so it self-heals when DHCP moves the unit. In the
+dashboard, `d` triggers the same scan without restarting.
+
+The scan sweeps each local /24 twice: the unit sometimes drops a probe when
+many connections arrive at once, so hosts that stay silent get a second,
+gentler pass before being ruled out.
 
 Exit codes: `0` success, `1` could not reach the device, `2` bad arguments.
 

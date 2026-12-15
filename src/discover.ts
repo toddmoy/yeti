@@ -31,7 +31,9 @@ export async function localSubnets(): Promise<string[]> {
   return [...prefixes];
 }
 
-export function portOpen(host: string, port = 80, timeoutMs = 600): Promise<boolean> {
+// A sleepy ESP32 can miss an aggressive probe, so the timeout is generous and
+// the sweep is retried once. Scanning 254 hosts stays fast regardless.
+export function portOpen(host: string, port = 80, timeoutMs = 1500): Promise<boolean> {
   return new Promise((resolve) => {
     const sock = createConnection({ host, port });
     const done = (result: boolean) => {
@@ -62,15 +64,33 @@ export interface DiscoverOptions {
   onProgress?: (message: string) => void;
 }
 
-/** Scan local /24s for a device serving the Yeti API. Returns its IP, or null. */
+/**
+ * Scan local /24s for a device serving the Yeti API. Returns its IP, or null.
+ *
+ * Two passes: too many simultaneous connections makes the device drop probes,
+ * so hosts that stay silent are retried more gently before giving up.
+ */
 export async function discover({ onProgress }: DiscoverOptions = {}): Promise<string | null> {
   for (const prefix of await localSubnets()) {
     onProgress?.(`scanning ${prefix}.0/24 ...`);
     const hosts = Array.from({ length: 254 }, (_, i) => `${prefix}.${i + 1}`);
-    const open = await pooledFilter(hosts, 128, (h) => portOpen(h));
-    onProgress?.(`  ${open.length} host(s) with port 80 open`);
-    const yetis = await pooledFilter(open, 16, (h) => isYeti(h));
-    if (yetis[0]) return yetis[0];
+
+    let open = await pooledFilter(hosts, 64, (h) => portOpen(h));
+    let yetis = await pooledFilter(open, 8, (h) => isYeti(h));
+    if (yetis[0]) {
+      onProgress?.(`  found at ${yetis[0]}`);
+      return yetis[0];
+    }
+
+    // Second pass over the hosts that did not answer, slower and quieter.
+    const silent = hosts.filter((h) => !open.includes(h));
+    onProgress?.(`  retrying ${silent.length} quiet host(s)`);
+    open = await pooledFilter(silent, 24, (h) => portOpen(h, 80, 2500));
+    yetis = await pooledFilter(open, 8, (h) => isYeti(h, 3000));
+    if (yetis[0]) {
+      onProgress?.(`  found at ${yetis[0]}`);
+      return yetis[0];
+    }
   }
   return null;
 }

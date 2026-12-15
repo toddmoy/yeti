@@ -3,15 +3,11 @@
  * yeti — battery stats from a Goal Zero Yeti 6G over the local network.
  */
 import { parseArgs } from "node:util";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { getRaw, getSnapshot, isYeti, YetiError, RAW_ENDPOINTS } from "./api.ts";
 import { discover } from "./discover.ts";
 import { render } from "./format.ts";
 import { runTui } from "./tui/app.ts";
-
-const CONFIG = join(homedir(), ".config", "yeti", "host");
+import { HOST_PATH as CONFIG, cacheHost, readCachedHost } from "./hostcache.ts";
 
 const USAGE = `yeti — Goal Zero Yeti 6G battery stats
 
@@ -27,20 +23,6 @@ Usage
 
 Host resolution: --host, then $YETI_HOST, then ~/.config/yeti/host,
 then an automatic scan (the result is cached there).`;
-
-async function readCachedHost(): Promise<string | null> {
-  try {
-    const cached = (await readFile(CONFIG, "utf8")).trim();
-    return cached || null;
-  } catch {
-    return null;
-  }
-}
-
-async function cacheHost(host: string): Promise<void> {
-  await mkdir(dirname(CONFIG), { recursive: true });
-  await writeFile(CONFIG, host + "\n");
-}
 
 async function resolveHost(explicit?: string): Promise<string | null> {
   if (explicit) return explicit;
