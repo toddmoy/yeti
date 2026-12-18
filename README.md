@@ -41,6 +41,8 @@ Without installing, run it in place with `node src/cli.ts` (or `npm start`).
 ```
 yeti                     human-readable summary
 yeti --tui               full-screen live dashboard
+yeti --ac on|off         set AC output and verify
+yeti --12v on|off        set 12V output and verify
 yeti --json              JSON, for scripting or a menu bar app
 yeti --watch [secs]      plain-text refresh loop (default 10)
 yeti --raw <endpoint>    dump one endpoint verbatim
@@ -51,8 +53,12 @@ yeti --interval <secs>   poll interval for --tui (default 5)
 
 ### The dashboard
 
-`yeti --tui` opens a live, full-screen view: charge gauge, a power sparkline,
+`yeti --tui` opens a live, full-screen view: charge gauge, a power graph,
 a charge-history graph, per-port bars and system stats.
+
+![Yeti 4000 Pro dashboard showing 97% charge, a 52 W draw, and power and charge history](yeti-dashboard.png)
+
+In a shorter terminal, the graphs shrink to sparklines:
 
 ```
   Yeti 4000 Pro  fw 1.5.3 · 192.168.1.175                               ● live
@@ -68,16 +74,19 @@ a charge-history graph, per-port bars and system stats.
 ╰─────────────────────────────────────────────────────────────────────────────╯
 ╭ ports ──────────── 1 active ─╮ ╭ system ────────────────────────────────────╮
 │ ▼ 12V   █████████████   68 W │ │ battery        34°F   heatsink       36°F  │
-│                              │ │ humidity        54%   cycles           37  │
+│ · AC    ─────────────    Off │ │ humidity        54%   cycles           37  │
 │                              │ │ wifi        -24 dBm   out total  33.6 kWh  │
 ╰──────────────────────────────╯ ╰────────────────────────────────────────────╯
 
   q quit · r refresh · space pause · d find                updated 6:25:06 PM
 ```
 
-Power and charge history expand to fill the space above the footer. In
-short windows they shrink to sparklines like the ones above, then disappear
-to keep current readings visible. Below 80 columns, ports and system stack.
+If space gets tighter, the sparklines disappear to keep current readings
+visible. Below 80 columns, ports and system stack.
+
+Click the **12V** or **AC** row to switch that output on or off. Off rows
+stay visible and dim. Switching off cuts power to connected devices.
+Controls are disabled while paused, offline or scanning.
 
 Keys: `q` quit, `r` refresh now, `space` pause polling, `d` find the Yeti
 again. Press `d` if the unit moves to a new address or drops off the network:
@@ -165,12 +174,17 @@ Ports seen: `acOut`, `usbOut`, `v12Out`, `acIn`, `lvDcIn`, `hvDcIn`, `aux`.
 - Every field is typed optional, because firmware versions differ in what they
   return.
 
-### Not implemented: writes
+### Output control
 
-The API accepts writes (port toggles, charge profile, and destructive routes
-including factory reset and reboot). This tool is **read-only** by design. If
-you add writes, note that switching a port off cuts power to whatever is
-plugged into it.
+The dashboard and CLI send `PATCH /status` with just the selected output, e.g.
+`{"ports":{"acOut":{"s":1}}}`. Commands use `1` for on and `0` for off.
+Both read `/status` again to check the result. For scripts and agents, use
+`yeti --json` for a snapshot and `yeti --host <ip> --ac on --json` to set
+one output. The command skips a redundant write (`changed: false`) and exits
+nonzero if it cannot confirm the requested state.
+
+On firmware 1.5.3, `PUT /status` returns HTTP 200
+but leaves the output unchanged.
 
 ## Why not Bluetooth?
 
