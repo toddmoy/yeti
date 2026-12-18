@@ -3,7 +3,8 @@
  * yeti — battery stats from a Goal Zero Yeti 6G over the local network.
  */
 import { parseArgs } from "node:util";
-import { getRaw, getSnapshot, isYeti, YetiError, RAW_ENDPOINTS } from "./api.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { getRaw, getSnapshot, getStatus, isYeti, setOutput, YetiError, RAW_ENDPOINTS, type OutputKey } from "./api.ts";
 import { discover } from "./discover.ts";
 import { render } from "./format.ts";
 import { runTui } from "./tui/app.ts";
@@ -15,6 +16,8 @@ Usage
   yeti                     human-readable summary
   yeti --json              JSON (for scripting or a menu bar app)
   yeti --tui               full-screen live dashboard
+  yeti --ac on|off         set AC output and verify
+  yeti --12v on|off        set 12V output and verify
   yeti --watch [secs]      plain-text refresh loop (default 10)
   yeti --raw <endpoint>    dump one endpoint: ${RAW_ENDPOINTS.join(" | ")}
   yeti --discover          scan the LAN for a Yeti and remember it
@@ -41,12 +44,46 @@ async function resolveHost(explicit?: string): Promise<string | null> {
   return found;
 }
 
+async function control(host: string, key: OutputKey, on: boolean, json: boolean) {
+  const label = key === "acOut" ? "AC" : "12V";
+  const read = async () => {
+    const port = (await getStatus(host)).ports?.[key];
+    const code = port?.s;
+    if (code === 0 && !port?.w) return false;
+    if (code === 1 || code === 2 || (key === "v12Out" && code === 4)) return true;
+    throw new Error(`${label} status unavailable or unexpected (${code})`);
+  };
+  try {
+    const changed = (await read()) !== on;
+    if (changed) {
+      await setOutput(host, key, on);
+      let confirmed = false;
+      for (const wait of [300, 700, 1500]) {
+        await delay(wait);
+        if ((await read()) === on) {
+          confirmed = true;
+          break;
+        }
+      }
+      if (!confirmed) throw new Error(`${label} change not confirmed`);
+    }
+    console.log(json ? JSON.stringify({ host, key, on, changed }) :
+      `${label} ${changed ? "is" : "already"} ${on ? "on" : "off"}`);
+    return 0;
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}
+
 async function main(): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({
       options: {
         host: { type: "string" },
+        ac: { type: "string", multiple: true },
+        "12v": { type: "string", multiple: true },
         json: { type: "boolean", default: false },
         watch: { type: "string" },
         tui: { type: "boolean", default: false },
@@ -69,6 +106,13 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  const commands = [...(values.ac ?? []), ...(values["12v"] ?? [])];
+  if (commands.length && (commands.length !== 1 || !["on", "off"].includes(commands[0]!) ||
+      values.discover || values.raw !== undefined || values.watch !== undefined || values.tui || values.interval !== undefined)) {
+    console.error("Use exactly one of --ac on|off or --12v on|off, optionally with --host and --json.");
+    return 2;
+  }
+
   if (values.discover) {
     const found = await discover({ onProgress: (m) => console.error(m) });
     if (!found) {
@@ -84,6 +128,10 @@ async function main(): Promise<number> {
   if (!host) {
     console.error("No Yeti found. Pass --host <ip>, set YETI_HOST, or run: yeti --discover");
     return 1;
+  }
+
+  if (commands.length) {
+    return control(host, values.ac ? "acOut" : "v12Out", commands[0] === "on", values.json);
   }
 
   try {

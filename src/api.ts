@@ -114,6 +114,21 @@ async function getJson<T>(host: string, endpoint: string, timeoutMs: number): Pr
 export const getStatus = (host: string, timeoutMs = DEFAULT_TIMEOUT_MS) =>
   getJson<YetiStatus>(host, "status", timeoutMs);
 
+export type OutputKey = "v12Out" | "acOut";
+
+/** Write only the selected output. Readback codes like 4 are not commands. */
+export async function setOutput(host: string, key: OutputKey, on: boolean): Promise<void> {
+  const res = await fetch(`http://${host}/status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ports: { [key]: { s: on ? 1 : 0 } } }),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    redirect: "error",
+  });
+  await res.body?.cancel();
+  if (!res.ok) throw new YetiError(`HTTP ${res.status}`);
+}
+
 export const getSysInfo = (host: string, timeoutMs = DEFAULT_TIMEOUT_MS) =>
   getJson<YetiSysInfo>(host, "sysinfo", timeoutMs);
 
@@ -166,6 +181,7 @@ export interface PortSummary {
   label: string;
   direction: "in" | "out";
   on: boolean;
+  unknown?: boolean;
   watts?: number;
 }
 
@@ -194,7 +210,10 @@ export async function getSnapshot(host: string, timeoutMs = DEFAULT_TIMEOUT_MS):
       label: key,
       direction: /In$/.test(key) ? ("in" as const) : ("out" as const),
     };
-    return { key, label: meta.label, direction: meta.direction, on: Boolean(p?.s), watts: p?.w };
+    return {
+      key, label: meta.label, direction: meta.direction, on: Boolean(p?.s), watts: p?.w,
+      unknown: typeof p?.s !== "number" ? true : undefined,
+    };
   });
 
   return {

@@ -2,12 +2,14 @@
  * The TUI event loop: polls the device, handles keys and resize, and restores
  * the terminal on exit.
  */
-import { getSnapshot, YetiError, type Snapshot } from "../api.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { getSnapshot, setOutput, YetiError, type Snapshot } from "../api.ts";
 import { discover } from "../discover.ts";
 import { cacheHost } from "../hostcache.ts";
 import { append, load, save, toSample, type Sample } from "../history.ts";
 import {
   altScreen,
+  CSI,
   clear,
   hideCursor,
   home,
@@ -15,7 +17,7 @@ import {
   reset,
   showCursor,
 } from "./draw.ts";
-import { renderScreen, type ScreenState } from "./screen.ts";
+import { renderScreen, type PortTarget, type ScreenState } from "./screen.ts";
 
 export interface TuiOptions {
   host: string;
@@ -49,14 +51,18 @@ export async function runTui({
   let timer: NodeJS.Timeout | undefined;
   let pollToken = 0;
   let scanning = false;
+  let switching = false;
+  let targets: PortTarget[] = [];
 
   const draw = () => {
     if (stopped) return;
-    out.write(home + renderScreen(st));
+    targets = [];
+    out.write(home + renderScreen(st, targets));
   };
 
   const poll = async () => {
     const token = ++pollToken;
+    if (!switching) st.portMessage = undefined;
     try {
       const snap: Snapshot = await getSnapshot(st.host);
       // A slow response that lands after a newer one must not overwrite it.
@@ -81,13 +87,44 @@ export async function runTui({
     draw();
   };
 
+  const toggle = async ({ key, on }: PortTarget) => {
+    if (switching || scanning || st.paused || st.lastError || st.snapshot?.host !== st.host) return;
+    switching = true;
+    pollToken++;
+    const name = key === "acOut" ? "AC" : "12V";
+    st.portMessage = `Turning ${name} ${on ? "off" : "on"}…`;
+    draw();
+    try {
+      await setOutput(st.host, key, !on);
+      // Hardware may settle after the write returns. Retry reads only.
+      for (const wait of [300, 700, 1500]) {
+        await delay(wait);
+        if (stopped) return;
+        await poll();
+        if (st.lastError) break;
+        const port = st.snapshot?.ports.find(p => p.key === key);
+        if (port && !port.unknown && port.on === !on && (!on || !port.watts)) {
+          st.portMessage = undefined;
+          return;
+        }
+      }
+      st.portMessage = `${name} change not confirmed`;
+    } catch (err) {
+      await poll();
+      st.portMessage = `${name}: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      switching = false;
+      draw();
+    }
+  };
+
   /**
    * Re-scan the LAN and retarget. The scan takes seconds, so it runs without
    * blocking the UI; polling is suspended meanwhile so a scan and a poll
    * cannot fight over the host.
    */
   const rediscover = async () => {
-    if (scanning || stopped) return;
+    if (scanning || switching || stopped) return;
     scanning = true;
     st.scanMessage = "scanning the network…";
     st.lastError = undefined;
@@ -125,7 +162,7 @@ export async function runTui({
   const schedule = () => {
     clearInterval(timer);
     timer = setInterval(() => {
-      if (!st.paused && !scanning) void poll();
+      if (!st.paused && !scanning && !switching) void poll();
     }, pollSeconds * 1000);
   };
 
@@ -146,15 +183,14 @@ export async function runTui({
       process.stdin.setRawMode(false);
       process.stdin.pause();
     }
-    out.write(showCursor + mainScreen + reset);
+    out.write(`${CSI}?1000l${CSI}?1006l` + showCursor + mainScreen + reset);
   };
 
-  const onKey = (buf: Buffer) => {
-    const key = buf.toString("utf8");
+  const onKey = (key: string) => {
     if (key === "q" || key === "\u0003" /* ctrl-c */ || key === "\u0004" /* ctrl-d */) {
       teardown();
       process.exit(0);
-    } else if (key === "r") {
+    } else if (key === "r" && !switching && !scanning) {
       void poll();
     } else if (key === "d") {
       void rediscover();
@@ -164,12 +200,31 @@ export async function runTui({
     }
   };
 
-  out.write(altScreen + hideCursor + clear);
+  // SGR reports may span chunks, or arrive as press + release in one chunk.
+  let partial = "";
+  let pressed: PortTarget | undefined;
+  const onInput = (buf: Buffer) => {
+    const input = partial + buf.toString("utf8");
+    partial = input.match(/\x1b(?:\[(?:<[\d;]*)?)?$/)?.[0] ?? "";
+    const keys = input.slice(0, input.length - partial.length).replace(
+      /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_, button, x, y, action) => {
+        const hit = targets.find(t => t.row === Number(y) && Number(x) > 1 && Number(x) <= t.right);
+        if (button === "0" && action === "m" && hit && pressed?.key === hit.key && pressed.on === hit.on) {
+          void toggle(hit);
+        }
+        pressed = button === "0" && action === "M" && !switching ? hit : undefined;
+        return "";
+      },
+    );
+    if (keys) onKey(keys);
+  };
+
+  out.write(altScreen + hideCursor + clear + `${CSI}?1006h${CSI}?1000h`);
   out.on("resize", onResize);
   if (process.stdin.isTTY) {
     process.stdin.setRawMode(true);
     process.stdin.resume();
-    process.stdin.on("data", onKey);
+    process.stdin.on("data", onInput);
   }
   // Restore the terminal however we exit.
   process.on("exit", teardown);
