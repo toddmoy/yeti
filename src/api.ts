@@ -188,7 +188,7 @@ export interface PortSummary {
 const PORT_META: Record<string, { label: string; direction: "in" | "out" }> = {
   acOut: { label: "AC", direction: "out" },
   usbOut: { label: "USB", direction: "out" },
-  v12Out: { label: "12V", direction: "out" },
+  v12Out: { label: "DC", direction: "out" },
   acIn: { label: "AC in", direction: "in" },
   lvDcIn: { label: "DC in (low)", direction: "in" },
   hvDcIn: { label: "DC in (high)", direction: "in" },

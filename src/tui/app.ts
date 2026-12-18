@@ -91,7 +91,7 @@ export async function runTui({
     if (switching || scanning || st.paused || st.lastError || st.snapshot?.host !== st.host) return;
     switching = true;
     pollToken++;
-    const name = key === "acOut" ? "AC" : "12V";
+    const name = key === "acOut" ? "AC" : "DC";
     st.portMessage = `Turning ${name} ${on ? "off" : "on"}…`;
     draw();
     try {

@@ -17,7 +17,7 @@ Usage
   yeti --json              JSON (for scripting or a menu bar app)
   yeti --tui               full-screen live dashboard
   yeti --ac on|off         set AC output and verify
-  yeti --12v on|off        set 12V output and verify
+  yeti --dc on|off         set DC (12V) output and verify
   yeti --watch [secs]      plain-text refresh loop (default 10)
   yeti --raw <endpoint>    dump one endpoint: ${RAW_ENDPOINTS.join(" | ")}
   yeti --discover          scan the LAN for a Yeti and remember it
@@ -45,7 +45,7 @@ async function resolveHost(explicit?: string): Promise<string | null> {
 }
 
 async function control(host: string, key: OutputKey, on: boolean, json: boolean) {
-  const label = key === "acOut" ? "AC" : "12V";
+  const label = key === "acOut" ? "AC" : "DC";
   const read = async () => {
     const port = (await getStatus(host)).ports?.[key];
     const code = port?.s;
@@ -83,7 +83,7 @@ async function main(): Promise<number> {
       options: {
         host: { type: "string" },
         ac: { type: "string", multiple: true },
-        "12v": { type: "string", multiple: true },
+        dc: { type: "string", multiple: true },
         json: { type: "boolean", default: false },
         watch: { type: "string" },
         tui: { type: "boolean", default: false },
@@ -106,10 +106,10 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  const commands = [...(values.ac ?? []), ...(values["12v"] ?? [])];
+  const commands = [...(values.ac ?? []), ...(values.dc ?? [])];
   if (commands.length && (commands.length !== 1 || !["on", "off"].includes(commands[0]!) ||
       values.discover || values.raw !== undefined || values.watch !== undefined || values.tui || values.interval !== undefined)) {
-    console.error("Use exactly one of --ac on|off or --12v on|off, optionally with --host and --json.");
+    console.error("Use exactly one of --ac on|off or --dc on|off, optionally with --host and --json.");
     return 2;
   }
 

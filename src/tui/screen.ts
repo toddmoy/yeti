@@ -193,7 +193,7 @@ export function renderScreen(st: ScreenState, targets?: PortTarget[]): string {
   const portCols = split ? cols - systemCols - 1 : cols;
   const active = s.ports.filter(p => p.on || (p.watts ?? 0) > 0);
   const fixed: Snapshot["ports"] = outputs.map(key => s.ports.find(p => p.key === key) ?? {
-    key, label: key === "acOut" ? "AC" : "12V", direction: "out" as const, on: false, unknown: true,
+    key, label: key === "acOut" ? "AC" : "DC", direction: "out" as const, on: false, unknown: true,
   });
   const others = active.filter(p => !outputs.some(key => key === p.key));
   const ports = portsBlock([...fixed, ...others], portCols - PANEL_WIDTH);

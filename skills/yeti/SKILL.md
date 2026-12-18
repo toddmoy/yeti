@@ -1,6 +1,6 @@
 ---
 name: yeti
-description: Check a Goal Zero Yeti power station or switch its AC and 12V outputs. Use for Yeti runtime, charge, draw, time to empty or full, active ports, “will the Yeti last overnight?”, or requests to turn a Yeti output on or off.
+description: Check a Goal Zero Yeti power station or switch its AC and DC (12V) outputs. Use for Yeti runtime, charge, draw, time to empty or full, active ports, “will the Yeti last overnight?”, or requests to turn a Yeti output on or off.
 ---
 
 # Yeti
@@ -21,7 +21,7 @@ Use the `host` from that snapshot and exactly one requested output and state per
 
 ```sh
 yeti --host "$host" --ac on --json
-yeti --host "$host" --12v off --json
+yeti --host "$host" --dc off --json
 ```
 
 Each accepts `on` or `off`. Use only these commands for control. They check before writing and verify afterward. Report the returned `on` state; `changed: false` means it was already set. If the command fails, read the same host once with `yeti --host "$host" --json` and report what you can confirm. Don't repeat the write or switch to another device.
