@@ -56,7 +56,7 @@ yeti --interval <secs>   poll interval for --tui (default 5)
 `yeti --tui` opens a live, full-screen view: charge gauge, a power graph,
 a charge-history graph, per-port bars and system stats.
 
-![Yeti 4000 Pro dashboard showing 97% charge, a 52 W draw, and power and charge history](yeti-dashboard.png)
+![Yeti 4000 Pro dashboard showing 96% charge, a 38 W draw, and net power and charge history](yeti-dashboard.png)
 
 In a shorter terminal, the graphs shrink to sparklines:
 
@@ -114,6 +114,17 @@ many connections arrive at once, so hosts that stay silent get a second,
 gentler pass before being ruled out.
 
 Exit codes: `0` success, `1` could not reach the device, `2` bad arguments.
+
+## Agent skill
+
+`skills/yeti/SKILL.md` lets an agent such as Claude Code check the Yeti and
+switch its outputs. It runs `yeti --json` for readings and `yeti --ac` or
+`yeti --12v` for control, and only switches power when asked. To install it
+for Claude Code:
+
+```sh
+ln -sf "$PWD/skills/yeti" ~/.claude/skills/yeti
+```
 
 ## The API
 
