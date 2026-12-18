@@ -14,6 +14,7 @@ export const clear = `${CSI}2J${CSI}H`;
 export const home = `${CSI}H`;
 /** Clear from cursor to end of line — avoids ghosting when a line shortens. */
 export const clearLine = `${CSI}K`;
+export const clearBelow = `${CSI}J`;
 export const reset = `${CSI}0m`;
 export const bold = `${CSI}1m`;
 
@@ -93,6 +94,49 @@ export interface SparkOptions {
   min?: number;
   max?: number;
   color?: Rgb | ((value: number) => Rgb);
+}
+
+/** Reserve space for signed four-digit watt readings and a separator. */
+export const chartSamples = (cells: number, rows: number) => rows > 1 ? cells - 6 : cells;
+
+/** Spread the visible samples across the plot as a step trace. A missing
+ * reading breaks the line, and a lone reading stays at the right edge. */
+export function chart(
+  values: (number | undefined)[],
+  rows: number,
+  opts: Required<SparkOptions>,
+): string[] {
+  if (rows === 1) return [sparkline(values, opts)];
+  const { min, max, cells, color } = opts;
+  const scale = Array.from({ length: rows }, (_, y) =>
+    Math.round(max - (max - min) * y / (rows - 1)).toString(),
+  );
+  const plot = chartSamples(cells, rows);
+  const margin = cells - plot;
+  const lines = scale.map((tick, y) => {
+    const show = y === 0 || y === rows - 1 || (rows >= 5 && y === Math.floor(rows / 2));
+    return fg(PALETTE.muted) + (show ? truncate(tick, margin - 1) : "").padStart(margin - 1) + " ";
+  });
+  let previous: number | undefined;
+  for (let x = 0; x < plot; x++) {
+    const index = Math.floor(x * (values.length - 1) / (plot - 1));
+    const v = values.length === 1 && x < plot - 1 ? undefined : values[index];
+    const level = v === undefined ? undefined : Math.round((max - v) / (max - min) * (rows - 1));
+    const ink = v === undefined ? PALETTE.faint : typeof color === "function" ? color(v) : color;
+    for (let y = 0; y < rows; y++) {
+      let glyph = "";
+      if (level !== undefined) {
+        if (previous === undefined || previous === level) {
+          if (y === level) glyph = previous === undefined ? "●" : "─";
+        } else if (y === previous) glyph = level > previous ? "╮" : "╯";
+        else if (y === level) glyph = level > previous ? "╰" : "╭";
+        else if (y > Math.min(previous, level) && y < Math.max(previous, level)) glyph = "│";
+      }
+      lines[y] += glyph ? fg(ink) + glyph : x % 4 === 0 ? fg(PALETTE.faint) + "·" : " ";
+    }
+    previous = level;
+  }
+  return lines.map(line => line + reset);
 }
 
 /**

@@ -5,13 +5,15 @@ import { formatDuration } from "../format.ts";
 import {
   PALETTE,
   bold,
+  chart,
+  chartSamples,
+  clearBelow,
   clearLine,
   fg,
   gauge,
   padEnd,
   reset,
   socColor,
-  sparkline,
   truncate,
   width,
 } from "./draw.ts";
@@ -32,25 +34,22 @@ export interface ScreenState {
   host: string;
 }
 
-const MIN_COLS = 56;
-
 const label = (s: string) => `${fg(PALETTE.muted)}${s}${reset}`;
 const value = (s: string) => `${fg(PALETTE.text)}${s}${reset}`;
 
-function rule(cols: number): string {
-  return `${fg(PALETTE.faint)}${"─".repeat(cols)}${reset}`;
-}
-
-/** A titled divider: ── Title ──────── */
-function section(title: string, cols: number): string {
-  const text = `${title} `;
-  const indent = "  ";
-  const tail = Math.max(0, cols - indent.length - width(text) - 1);
-  return `${indent}${fg(PALETTE.muted)}${text}${fg(PALETTE.faint)}${"─".repeat(tail)}${reset}`;
-}
-
-function wattColor(w: number) {
-  return w > 0 ? PALETTE.charge : w < 0 ? PALETTE.draw : PALETTE.muted;
+// Each panel reserves one border and one space on either side of its content.
+function panel(title: string, cols: number, lines: string[], detail = "", height = lines.length) {
+  const edge = (s: string) => `${fg(PALETTE.faint)}${s}${reset}`;
+  const heading = `${fg(PALETTE.accent)}${bold} ${title} ${reset}`;
+  const room = cols - width(heading) - 4;
+  const badge = detail && width(detail) + 3 <= room ? ` ${label(detail)} ` : "";
+  return [
+    edge("╭") + heading + edge("─".repeat(room + 1 - width(badge))) + badge + edge("─╮"),
+    ...Array.from({ length: height }, (_, i) =>
+      edge("│ ") + padEnd(truncate(lines[i] ?? "", cols - 4), cols - 4) + edge(" │"),
+    ),
+    edge("╰" + "─".repeat(cols - 2) + "╯"),
+  ];
 }
 
 function flowLine(s: Snapshot): string {
@@ -64,51 +63,39 @@ function flowLine(s: Snapshot): string {
   return `${fg(PALETTE.muted)}● idle${reset}`;
 }
 
-/**
- * "key value" pairs in columns. Drops to fewer columns on a narrow terminal
- * rather than letting the last cell overflow and wrap.
- */
 function statGrid(pairs: [string, string][], cols: number): string[] {
-  const avail = cols - 2;
-  const perCol = 22;
-  const nCols = Math.max(1, Math.min(3, Math.floor(avail / perCol)));
+  const nCols = cols >= 72 ? 3 : cols >= 42 ? 2 : 1;
+  const cell = Math.floor((cols + 3) / nCols) - 3;
   const lines: string[] = [];
   for (let i = 0; i < pairs.length; i += nCols) {
-    const chunk = pairs.slice(i, i + nCols);
-    lines.push(
-      "  " +
-        chunk
-          .map(([k, v], j) =>
-            // The final cell in a row is not padded, so it cannot overflow.
-            j === chunk.length - 1
-              ? `${label(k)} ${value(v)}`
-              : padEnd(`${label(k)} ${value(v)}`, perCol),
-          )
-          .join("")
-          .trimEnd(),
-    );
+    lines.push(pairs.slice(i, i + nCols).map(([k, v]) =>
+      padEnd(label(truncate(k, cell - width(v) - 1)), cell - width(v)) + value(v),
+    ).join("   "));
   }
   return lines;
 }
 
-function portsBlock(s: Snapshot, cols: number): string[] {
-  const active = s.ports.filter((p) => p.on || (p.watts ?? 0) > 0);
-  if (!active.length) return [`  ${fg(PALETTE.muted)}no active ports${reset}`];
+function portsBlock(active: Snapshot["ports"], cols: number): string[] {
+  if (!active.length) return [label("no active ports")];
 
   const maxW = Math.max(...active.map((p) => p.watts ?? 0), 1);
-  const barCells = Math.max(8, Math.min(28, cols - 34));
+  const name = Math.min(12, Math.max(5, ...active.map(p => width(p.label))));
+  const watts = Math.max(5, width(`${maxW} W`));
+  const barCells = Math.max(1, cols - name - watts - 5);
   return active.map((p) => {
     const w = p.watts ?? 0;
     const color = p.direction === "in" ? PALETTE.charge : PALETTE.draw;
     const bar = gauge((w / maxW) * 100, barCells, color);
-    const dir = p.direction === "in" ? "in " : "out";
-    return `  ${padEnd(value(p.label), 14)}${fg(PALETTE.faint)}${dir}${reset} ${bar} ${padEnd(value(`${w} W`), 7)}`;
+    const dir = p.direction === "in" ? "▲" : "▼";
+    return `${fg(color)}${dir}${reset} ${value(padEnd(truncate(p.label, name), name))} ${bar}  ${value(`${w} W`.padStart(watts))}`;
   });
 }
 
 export function renderScreen(st: ScreenState): string {
-  const cols = Math.max(MIN_COLS, st.cols);
-  const inner = cols - 2;
+  // Leave the last column free for clearLine and terminals with autowrap.
+  const cols = st.cols - 1;
+  if (cols < 36) return truncate("Widen terminal to 37 columns", cols) + clearLine;
+  const inner = cols - 4;
   const L: string[] = [];
   const s = st.snapshot;
 
@@ -123,76 +110,87 @@ export function renderScreen(st: ScreenState): string {
         ? `${fg(PALETTE.warn)}● paused${reset}`
         : `${fg(PALETTE.good)}●${reset} ${fg(PALETTE.muted)}live${reset}`;
   // Truncate the header rather than let it wrap on a narrow terminal.
-  const left = truncate(`  ${title}  ${sub}`, Math.max(10, cols - width(statusDot) - 3));
-  L.push(padEnd(left, cols - width(statusDot) - 2) + statusDot);
-  L.push("");
+  const room = cols - width(statusDot) - 4;
+  const left = width(title) + width(sub) + 2 <= room ? `${title}  ${sub}` : truncate(title, room);
+  L.push("  " + padEnd(left, room + 1) + statusDot);
 
   if (!s) {
-    L.push(`  ${fg(PALETTE.muted)}${st.scanMessage ?? st.lastError ?? "connecting…"}${reset}`);
+    L.push(...panel("battery", cols, [label(st.scanMessage ?? st.lastError ?? "connecting…")]));
     return frame(L, st, cols);
   }
 
   // ---- charge ----
   const soc = s.socPercent;
   const color = socColor(soc);
-  const pctText = `${bold}${fg(color)}${String(soc ?? "?").padStart(3)}%${reset}`;
-  const gaugeCells = Math.max(10, inner - 34);
-  L.push(`  ${pctText}  ${gauge(soc, gaugeCells, color)}`);
-  L.push(
-    `  ${fg(PALETTE.muted)}${padEnd("", 4)}${reset} ${value(`${s.whRemaining ?? "?"} Wh`)}  ${label("of")} ${value("4000 Wh")}   ${label("·")} ${value(`${s.volts ?? "?"} V`)}`,
-  );
-  L.push("");
-  L.push("  " + flowLine(s));
-  L.push("");
+  const pctText = `${bold}${fg(color)}${`${soc ?? "?"}%`.padEnd(4)}${reset}`;
+  const capacity = `${s.whRemaining ?? "?"} / 4000 Wh · ${s.volts ?? "?"} V`;
+  const battery = [
+    `${pctText}  ${gauge(soc, inner - width(pctText) - 2, color)}`,
+    flowLine(s),
+  ];
+  const inline = cols >= width(capacity) + 16;
+  if (!inline) battery.push(label(capacity));
+  L.push(...panel("battery", cols, battery, inline ? capacity : ""));
 
-  // ---- power graph ----
-  const graphCells = Math.max(20, inner - 12);
-  L.push(section("power", cols));
-  const liveW = st.live;
-  const present = liveW.filter((v): v is number => typeof v === "number");
-  const peak = present.length ? Math.max(...present.map(Math.abs)) : 0;
-  // Symmetric scale around zero so charge and draw are visually comparable.
-  L.push(
-    `  ${sparkline(liveW, { cells: graphCells, min: -peak, max: peak, color: wattColor })} ${fg(PALETTE.faint)}${peak ? `±${Math.round(peak)}W` : ""}${reset}`,
-  );
-  const liveSpan = Math.max(0, liveW.length - 1) * st.pollSeconds;
-  L.push(
-    `  ${fg(PALETTE.faint)}${padEnd(`${describeSpan(liveSpan)} @ ${st.pollSeconds}s`, graphCells)}${reset}`,
-  );
-  L.push("");
+  const split = cols >= 79;
+  const systemCols = split ? Math.max(46, Math.floor(cols / 2)) : cols;
+  const portCols = split ? cols - systemCols - 1 : cols;
+  const active = s.ports.filter(p => p.on || (p.watts ?? 0) > 0);
+  const ports = portsBlock(active, portCols - 4);
+  const stats = statGrid([
+    ["battery", fmtFahrenheit(s.batteryTempC)],
+    ["heatsink", fmtFahrenheit(s.heatsinkTempC)],
+    ["humidity", `${s.heatsinkRhPercent ?? "?"}%`],
+    ["cycles", `${s.cycles ?? "?"}`],
+    ["wifi", `${s.wifiRssi ?? "?"} dBm`],
+    ["out total", fmtKwh(s.whLifetimeOut)],
+  ], systemCols - 4);
+  const height = split ? Math.max(ports.length, stats.length) : undefined;
+  const portPanel = panel("ports", portCols, ports, `${active.length} active`, height);
+  const systemPanel = panel("system", systemCols, stats, "", height);
+  const bottom = split
+    ? portPanel.map((line, i) => `${line} ${systemPanel[i]}`)
+    : [...portPanel, ...systemPanel];
 
-  // ---- charge history ----
-  const socs = st.history.map((h) => h.soc);
-  if (socs.some((v) => typeof v === "number")) {
-    L.push(section("charge history", cols));
-    L.push(`  ${sparkline(socs, { cells: graphCells, min: 0, max: 100, color })} ${fg(PALETTE.faint)}0-100%${reset}`);
-    const span = st.history.length > 1 ? (st.history.at(-1)!.t - st.history[0]!.t) : 0;
-    L.push(`  ${fg(PALETTE.faint)}${padEnd(describeSpan(span), graphCells)}${reset}`);
-    L.push("");
+  // Give readings priority over charts. Only add complete panels.
+  const space = st.rows - L.length - bottom.length - 1;
+  const available = space >= 6 ? Math.floor((space - 4) / 2) : 0;
+  const history = st.history.slice(-chartSamples(inner, available));
+  const socs = history.map(h => h.soc).filter((v): v is number => v !== undefined);
+  // Each chart costs two border rows. Give power the odd row on resize.
+  const historyRows = socs.length ? available : 0;
+  const powerRows = space - 2 - (historyRows ? historyRows + 2 : 0);
+  if (space >= 3) {
+    const live = st.live.slice(-chartSamples(inner, powerRows));
+    const watts = live.filter((w): w is number => w !== undefined);
+    const low = watts.length ? Math.min(...watts) : 0;
+    const high = watts.length ? Math.max(...watts) : 0;
+    const peak = Math.max(Math.abs(low), Math.abs(high));
+    const padding = Math.max(2, Math.ceil((high - low) / 10));
+    const span = describeSpan(Math.max(0, live.length - 1) * st.pollSeconds);
+    const graph = chart(live, powerRows, {
+      cells: inner,
+      min: powerRows === 1 ? -peak : Math.floor(low) - padding,
+      max: powerRows === 1 ? peak : Math.ceil(high) + padding,
+      color: w => w > 0 ? PALETTE.charge : w < 0 ? PALETTE.draw : PALETTE.muted,
+    });
+    L.push(...panel("power", cols, graph, `${span} @ ${st.pollSeconds}s · peak ${Math.round(peak)} W`));
   }
-
-  // ---- ports ----
-  L.push(section("ports", cols));
-  L.push(...portsBlock(s, cols));
-  L.push("");
-
-  // ---- stats ----
-  L.push(section("system", cols));
-  L.push(
-    ...statGrid(
-      [
-        ["battery", `${s.batteryTempC ?? "?"}°C`],
-        ["heatsink", `${s.heatsinkTempC ?? "?"}°C`],
-        ["humidity", `${s.heatsinkRhPercent ?? "?"}%`],
-        ["cycles", `${s.cycles ?? "?"}`],
-        ["wifi", `${s.wifiRssi ?? "?"} dBm`],
-        ["lifetime", `${fmtKwh(s.whLifetimeOut)} out`],
-      ],
-      cols,
-    ),
-  );
+  if (historyRows) {
+    const span = describeSpan(history.at(-1)!.t - history[0]!.t);
+    const min = historyRows === 1 ? 0 : Math.min(95, Math.floor(Math.min(...socs)));
+    const max = historyRows === 1 ? 100 : Math.max(min + 5, Math.ceil(Math.max(...socs)));
+    const graph = chart(history.map(h => h.soc), historyRows, { cells: inner, min, max, color });
+    L.push(...panel("charge history", cols, graph, `${span} · ${min}–${max}%`));
+  }
+  if (space >= 0) L.push(...bottom);
+  else L.push(label(`  Ports + system need ${st.rows - space} rows`));
 
   return frame(L, st, cols);
+}
+
+function fmtFahrenheit(celsius: number | undefined): string {
+  return typeof celsius === "number" ? `${Math.round(celsius * 9 / 5 + 32)}°F` : "?°F";
 }
 
 function fmtKwh(wh: number | undefined): string {
@@ -210,20 +208,15 @@ function describeSpan(seconds: number): string {
   return rem ? `${h}h ${rem}m` : `${h}h`;
 }
 
-/**
- * Appends the footer. The footer is pinned to the bottom of the terminal, but
- * only when the content nearly fills it; in a very tall window a huge blank
- * gap looks broken, so the footer instead trails the content.
- */
 function frame(lines: string[], st: ScreenState, cols: number): string {
-  const footerParts = [
-    `${fg(PALETTE.faint)}q${reset} ${fg(PALETTE.muted)}quit${reset}`,
-    `${fg(PALETTE.faint)}r${reset} ${fg(PALETTE.muted)}refresh${reset}`,
-    `${fg(PALETTE.faint)}space${reset} ${fg(PALETTE.muted)}${st.paused ? "resume" : "pause"}${reset}`,
-    `${fg(PALETTE.faint)}d${reset} ${fg(PALETTE.muted)}find${reset}`,
-  ];
-  // The error already appears in the body, so the footer shows when data was
-  // last good — the more useful thing while offline.
+  const key = (k: string, action: string) => `${fg(PALETTE.accent)}${k}${reset} ${label(action)}`;
+  const compact = cols < 46;
+  const footerLeft = (compact ? "" : "  ") + [
+    key("q", "quit"),
+    key("r", compact ? "poll" : "refresh"),
+    key("space", st.paused ? "resume" : "pause"),
+    key("d", "find"),
+  ].join(compact ? " " : label(" · "));
   const stamp = st.scanMessage
     ? `${fg(PALETTE.accent)}${truncate(st.scanMessage, 32)}${reset}`
     : st.lastOkTs
@@ -232,20 +225,13 @@ function frame(lines: string[], st: ScreenState, cols: number): string {
       ? `${fg(PALETTE.bad)}no data${reset}`
       : "";
 
-  const body = lines.slice(0, Math.max(1, st.rows - 2));
-  const slack = Math.max(0, st.rows - 2 - body.length);
-  const MAX_GAP = 4;
-  const pad = Math.min(slack, MAX_GAP);
-  const footerLeft = "  " + footerParts.join(`${fg(PALETTE.faint)} · ${reset}`);
+  const body = lines.length < st.rows ? lines : [label("  Increase terminal height")].slice(0, st.rows - 1);
+  while (body.length < st.rows - 1) body.push("");
   // Keep at least two spaces between the keys and the stamp; drop the stamp
   // entirely if the terminal is too narrow to hold both.
   const room = cols - width(footerLeft) - width(stamp) - 2;
-  const footer = room >= 0 ? padEnd(footerLeft, cols - width(stamp) - 2) + stamp : footerLeft;
+  const footer = room >= 2 ? padEnd(footerLeft, cols - width(stamp) - 2) + stamp : footerLeft;
 
-  return (
-    body.map((l) => l + clearLine).join("\n") +
-    "\n".repeat(pad + 1) +
-    footer +
-    clearLine
-  );
+  // Clear any leftover rows when a panel shrinks or disappears.
+  return [...body, footer].map(l => truncate(l, cols) + clearLine).join("\n") + clearBelow;
 }

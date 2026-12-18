@@ -55,30 +55,29 @@ yeti --interval <secs>   poll interval for --tui (default 5)
 a charge-history graph, per-port bars and system stats.
 
 ```
-  Yeti 4000 Pro  fw 1.5.3 · 192.168.1.175                        ● live
+  Yeti 4000 Pro  fw 1.5.3 · 192.168.1.175                               ● live
+╭ battery ────────────────────────────────────────── 3753 / 4000 Wh · 52.8 V ─╮
+│ 94%   ████████████████████████████████████████████████████████████████▉──── │
+│ ▼ drawing 68 W  empty in 2d 5h                                              │
+╰─────────────────────────────────────────────────────────────────────────────╯
+╭ power ─────────────────────────────────────────────── 40s @ 5s · peak 68 W ─╮
+│ ··································································▂▃▅▆▇█▅▂▁ │
+╰─────────────────────────────────────────────────────────────────────────────╯
+╭ charge history ────────────────────────────────────────────── 23m · 0–100% ─╮
+│ ···················································▆▆▆▆▆▆▆▆▆▇▇▇▇▇▇▇▇▇▇▇▇▇▇█ │
+╰─────────────────────────────────────────────────────────────────────────────╯
+╭ ports ──────────── 1 active ─╮ ╭ system ────────────────────────────────────╮
+│ ▼ 12V   █████████████   68 W │ │ battery        34°F   heatsink       36°F  │
+│                              │ │ humidity        54%   cycles           37  │
+│                              │ │ wifi        -24 dBm   out total  33.6 kWh  │
+╰──────────────────────────────╯ ╰────────────────────────────────────────────╯
 
-   94%  ███████████████████████████████████████████████───
-       3753 Wh  of 4000 Wh   · 52.8 V
-
-  ▼ drawing 68 W  empty in 2d 5h
-
-  power ──────────────────────────────────────────────────────────
-  ·······························································▂▁▁▁ ±68W
-  6s @ 2s
-
-  charge history ─────────────────────────────────────────────────
-  ······························································██ 0-100%
-  63s
-
-  ports ──────────────────────────────────────────────────────────
-  12V           out ████████████████████████████ 68 W
-
-  system ─────────────────────────────────────────────────────────
-  battery 1°C           heatsink 2°C          humidity 54%
-  cycles 37             wifi -24 dBm          lifetime 33.6 kWh out
-
-  q quit · r refresh · space pause · d find     updated 7:00:25 PM
+  q quit · r refresh · space pause · d find                updated 6:25:06 PM
 ```
+
+Power and charge history expand to fill the space above the footer. In
+short windows they shrink to sparklines like the ones above, then disappear
+to keep current readings visible. Below 80 columns, ports and system stack.
 
 Keys: `q` quit, `r` refresh now, `space` pause polling, `d` find the Yeti
 again. Press `d` if the unit moves to a new address or drops off the network:
