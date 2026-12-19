@@ -77,7 +77,7 @@ function metricCards(s: Snapshot, cols: number): string[] {
     weekday: "short", hour: "numeric", minute: "2-digit",
   });
   const compact = cols < 62;
-  // Split the available cells evenly, distributing leftovers left to right.
+  // Preserve each card's width when arranging the summary row.
   const drawCols = Math.floor((cols - 2) / 3);
   const chargeCols = Math.floor((cols - 1) / 3);
   const timeCols = Math.floor(cols / 3);
@@ -116,7 +116,7 @@ function metricCards(s: Snapshot, cols: number): string[] {
   const power = card(direction > 0 ? "Input" : direction < 0 ? "Draw" : "Net", drawCols,
     `${bold}${fg(wattColor(net ?? 0))}${watts}${reset}`,
     avg === undefined ? "" : `Avg ${Math.abs(avg)} W`);
-  return time.map((line, i) => `${line} ${battery[i]} ${power[i]}`);
+  return battery.map((line, i) => `${line} ${time[i]} ${power[i]}`);
 }
 
 function statGrid(pairs: [string, string][], cols: number): string[] {
