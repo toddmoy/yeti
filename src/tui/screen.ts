@@ -4,7 +4,6 @@ import type { Sample } from "../history.ts";
 import { formatDuration } from "../format.ts";
 import {
   PALETTE,
-  CSI,
   bold,
   chart,
   chartSamples,
@@ -89,7 +88,7 @@ function metricCards(s: Snapshot, cols: number): string[] {
   const avg = s.wattsNetAvg;
 
   function card(title: string, size: number, reading: string, detail: string, primary = false) {
-    const edge = (text: string) => `${fg(primary ? PALETTE.accent : PALETTE.faint)}${text}${reset}`;
+    const edge = (text: string) => `${fg(PALETTE.faint)}${text}${reset}`;
     const pad = compact ? " " : "  ";
     const inner = size - 2 - pad.length * 2;
     const row = (text: string) => edge("│") + pad + padEnd(truncate(text, inner), inner) + pad + edge("│");
@@ -105,9 +104,8 @@ function metricCards(s: Snapshot, cols: number): string[] {
     return lines;
   }
 
-  const highlight = timeCols < duration.length + 6 ? duration : ` ${duration} `;
   const time = card(direction > 0 ? "Full in" : direction < 0 ? "Empty in" : "Estimate", timeCols,
-    `${bold}${fg(PALETTE.accent)}${CSI}7m${highlight}${reset}`, arrival ?? "", true);
+    `${bold}${fg(PALETTE.accent)}${duration}${reset}`, arrival ?? "", true);
   const capacity = chargeCols < 20 ? `${s.whRemaining ?? "?"} Wh` : `${s.whRemaining ?? "?"} / 4000 Wh`;
   const voltage = ` · ${s.volts ?? "?"} V`;
   const battery = card(compact ? "Batt" : "Battery", chargeCols,
